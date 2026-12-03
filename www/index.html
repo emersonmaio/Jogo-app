@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#1b1410">
+  <title>Brasafunda</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="hud">
+      <div id="res"></div>
+      <div id="hud-right">
+        <button id="btn-speed" class="ibtn" title="Velocidade">⏩ 1×</button>
+        <button id="btn-menu" class="ibtn" title="Menu">☰</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="stage">
+        <canvas id="cv" width="800" height="450"></canvas>
+        <div id="goalbox"></div>
+        <div id="wavebox"></div>
+        <div id="toasts"></div>
+        <div id="quick">
+          <button id="q-wood" class="qbtn">🪵 Cortar lenha</button>
+          <button id="q-fish" class="qbtn">🎣 Pescar</button>
+          <button id="q-stone" class="qbtn" hidden>⛏️ Garimpar</button>
+        </div>
+      </section>
+
+      <section id="panel">
+        <nav id="tabs">
+          <button data-tab="clan" class="tab on">👥 Clã</button>
+          <button data-tab="upg" class="tab">🛠️ Melhorias</button>
+          <button data-tab="def" class="tab">🛡️ Defesa</button>
+          <button data-tab="log" class="tab">📖 Diário</button>
+        </nav>
+        <div id="buymult"><span>Contratar:</span><button data-m="1" class="on">1×</button><button data-m="5">5×</button><button data-m="25">25×</button></div>
+        <div id="tabbody">
+          <div id="p-clan" class="pane"></div>
+          <div id="p-upg" class="pane" hidden></div>
+          <div id="p-def" class="pane" hidden></div>
+          <div id="p-log" class="pane" hidden></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Diálogos da história -->
+    <div id="dialog" hidden>
+      <div id="dlg-box">
+        <div id="dlg-portrait">📜</div>
+        <div id="dlg-main">
+          <div id="dlg-name">Narrador</div>
+          <div id="dlg-text"></div>
+          <div id="dlg-next">toque para continuar ▶</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tela de título -->
+    <div id="title">
+      <canvas id="title-cv" width="800" height="450"></canvas>
+      <div id="title-box">
+        <div id="title-logo">Brasafunda</div>
+        <div id="title-sub">A vila dos anões sobre o dragão adormecido</div>
+        <button id="btn-continue" class="big" hidden>▶ Continuar</button>
+        <button id="btn-new" class="big alt">✨ Novo jogo</button>
+        <div id="title-note">Contrate anões, equilibre a comida, erga muralhas e proteja Brasa.</div>
+      </div>
+    </div>
+
+    <!-- Fim de jogo / menu -->
+    <div id="modal" hidden>
+      <div id="modal-box"></div>
+    </div>
+  </div>
+
+  <script src="js/story.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "appId": "com.brasafunda.game",
+  "appName": "Brasafunda",
+  "webDir": "www",
+  "backgroundColor": "#1b1410",
+  "android": {
+    "allowMixedContent": false
+  }
+}

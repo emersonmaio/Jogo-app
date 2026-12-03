@@ -1,0 +1,17 @@
+{
+  "name": "brasafunda",
+  "version": "1.0.0",
+  "description": "Brasafunda - jogo idle de vila de anões protegendo um dragão adormecido",
+  "private": true,
+  "scripts": {
+    "start": "npx http-server www -p 8080 -c-1",
+    "sync": "npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}
