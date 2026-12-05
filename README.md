@@ -1,10 +1,13 @@
 # 🐉 Brasafunda
 
-Jogo idle de gestão e defesa, feito em HTML/JavaScript puro e empacotado como app Android com Capacitor.
+Jogo idle de gestão, criação de dragão e defesa, feito em HTML/JavaScript puro e empacotado como app Android com Capacitor.
 
-Você lidera um pequeno clã de anões refugiados. Contrate lenhadores, pescadores, mineiros, ferreiros e guardas, equilibre a **comida** (cada melhoria aumenta o apetite do clã) e proteja **Brasa**, a dragoa que dorme sob a vila, das hordas da Coroa de Cinzas.
+Você lidera um pequeno clã de anões refugiados. Contrate lenhadores, pescadores, mineiros, ferreiros e guardas, equilibre a **comida** (cada melhoria aumenta o apetite do clã) e proteja **Brasa**, a dragoa que nasce sob a vila, das hordas da Coroa de Cinzas.
 
 - 10 capítulos com história completa (prólogo, diálogos, chefe final e epílogo)
+- **Brasa evolui:** começa como um **ovo** achado na caverna, choca com o calor da forja, vira **filhote**, **jovem** e **adulta**, e só então sopra fogo contra as hordas
+- **Caverna:** o calor atrai larvas, morcegos, aranhas e rainhas-larva. Toque nos bichos para esmagá-los, compre Tochas da Caverna, e deixe a Brasa lutar sozinha quando nascer
+- Se uma horda vencer a defesa antes de Brasa ser adulta, os invasores saqueiam o armazém e soltam mais bichos na caverna
 - Modo infinito depois do final
 - Salvamento automático e ganho offline
 - Funciona em celular (deitado ou em pé) e no navegador

@@ -27,8 +27,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Layout principal */
 #main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, 1fr); }
-#stage { position: relative; background: #000; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: hidden; }
-#cv { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; display: block; }
+#stage { position: relative; background: #000; display: flex; flex-direction: column; align-items: stretch; min-height: 0; overflow: hidden; }
+#cv { flex: 1 1 0; min-height: 0; width: 100%; object-fit: contain; image-rendering: auto; display: block; }
 #goalbox { position: absolute; top: 6px; left: 6px; max-width: 46%; background: rgba(18, 13, 10, .78); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font-size: 11.5px; line-height: 1.35; pointer-events: none; }
 #goalbox .gt { color: var(--acc); font-weight: 700; margin-bottom: 2px; }
 #goalbox .ok { color: var(--ok); } #goalbox .no { color: var(--txt); }
@@ -36,10 +36,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #wavebox.alert { border-color: var(--fire); box-shadow: 0 0 10px rgba(255, 107, 44, .6); }
 #wavebox button { background: linear-gradient(#ff8a3c, #d0421a); border: 0; border-radius: 6px; padding: 5px 10px; font-weight: 700; font-size: 12px; box-shadow: 0 2px 0 #7a240c; }
 #wavebox button:disabled { background: #4a3a30; box-shadow: none; color: #9a8a78; }
-#quick { position: absolute; bottom: 6px; left: 6px; display: flex; gap: 6px; }
-.qbtn { background: rgba(42, 31, 24, .92); border: 1px solid var(--acc); border-radius: 8px; padding: 7px 10px; font-size: 13px; font-weight: 600; }
+#quick { flex: 0 0 auto; display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 6px; background: #120d0a; border-top: 1px solid var(--line); }
+.qbtn { background: rgba(42, 31, 24, .92); border: 1px solid var(--acc); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; font-weight: 600; }
 .qbtn:active { background: var(--acc); color: #1b1410; }
-#toasts { position: absolute; bottom: 44px; left: 6px; right: 6px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; pointer-events: none; }
+.qbtn:disabled { opacity: .45; border-color: var(--line); }
+#cv { touch-action: manipulation; cursor: pointer; }
+#toasts { position: absolute; top: 34%; left: 6px; right: 6px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; pointer-events: none; }
 .toast { background: rgba(18, 13, 10, .88); border-left: 3px solid var(--acc); padding: 4px 8px; border-radius: 4px; font-size: 12px; max-width: 90%; animation: tin .25s, tout .5s 4.2s forwards; }
 .toast.win { border-color: var(--ok); } .toast.lose, .toast.hunger, .toast.desert { border-color: var(--bad); } .toast.wave { border-color: var(--fire); } .toast.breath { border-color: #ffd24a; }
 @keyframes tin { from { transform: translateX(-20px); opacity: 0; } }
@@ -111,7 +113,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* Retrato (celular em pé): empilha */
 @media (max-aspect-ratio: 1/1) {
   #main { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  #stage { aspect-ratio: 16/9; }
+  #cv { flex: none; height: auto; aspect-ratio: 16/9; }
   #panel { border-left: 0; border-top: 1px solid var(--line); }
 }
 /* Celular deitado, tela baixa */

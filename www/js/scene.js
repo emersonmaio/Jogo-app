@@ -58,7 +58,18 @@
   Scene.onEvent = function (e) {
     if (e.type === 'breath') Scene.breathT = 2.2;
     if (e.type === 'win') { Scene.flash = 0.5; Scene.text(640, 230, e.extra && e.extra.boss ? 'VITÓRIA!' : 'Horda repelida!', '#ffd66b'); }
-    if (e.type === 'lose') { Scene.lastDefeatT = 2; Scene.text(640, 230, '-' + (e.extra ? e.extra.dmg : '') + ' vida', '#ff6060'); }
+    if (e.type === 'lose') { Scene.lastDefeatT = 2; Scene.text(640, 230, e.extra && e.extra.dmg ? '-' + e.extra.dmg + ' vida' : 'Saqueados!', '#ff6060'); }
+    if (e.type === 'pest' && e.extra) {
+      const q = Scene.pestXY(e.extra, e.extra.stage);
+      spark(q.x, q.y - 6, e.extra.type === 'bat' ? '#8a7aa8' : e.extra.type === 'spider' ? '#555' : '#cfe27a', 9, 70);
+      Scene.text(q.x, q.y - 14, '+', '#cfe27a');
+    }
+    if (e.type === 'hatch') {
+      Scene.flash = 1.2;
+      for (let i = 0; i < 40; i++) Scene.parts.push({ x: 400 + rnd(-14, 14), y: 400 + rnd(-20, 10), vx: rnd(-170, 170), vy: -rnd(40, 220), life: rnd(0.8, 1.5), max: 1.5, col: i % 3 ? '#d2602a' : '#ffe08a', sz: rnd(2, 5) });
+      Scene.text(400, 350, 'Brasa nasceu!', '#ffe08a');
+    }
+    if (e.type === 'grow') { Scene.flash = 0.8; for (let i = 0; i < 24; i++) spark(400 + rnd(-60, 60), 400, '#ffb040', 1, 90); Scene.text(400, 350, 'Brasa cresceu!', '#ffe08a'); }
   };
 
   /* ---------- desenho ---------- */
@@ -215,54 +226,167 @@
     if (s.starving && Math.random() < 0.004) Scene.text(x, y - 24, '🍖?', '#fff');
   }
 
-  function drawUnderground(c, s, day) {
-    // câmara
+  /* ---------- Caverna: ovo, Brasa em cada fase e bichos ---------- */
+  const REACH = [30, 66, 90, 115];
+  const DNAME = ['Ovo de Brasa', 'Brasa (Filhote)', 'Brasa (Jovem)', 'Brasa (Adulta)'];
+  const KSCALE = [0, 0.38, 0.62, 1], KSY = [0, 0.66, 0.84, 1];   // largura e altura: o filhote é mais redondo
+  const FLOOR = 430;
+
+  Scene.pestXY = function (p, stage) {
+    const reach = REACH[stage || 0];
+    const xa = p.side < 0 ? 400 - reach : 400 + reach, x0 = p.side < 0 ? 150 : 690;
+    return { x: x0 + (xa - x0) * p.p, y: p.type === 'bat' ? 398 + Math.sin(Scene.t * 5 + p.id) * 8 : FLOOR };
+  };
+  Scene.pickPest = function (s, gx, gy) {
+    let best = null, bd = 34 * 34;
+    for (const p of s.cave.pests) {
+      const q = Scene.pestXY(p, s.dragon.stage), d = (q.x - gx) * (q.x - gx) + (q.y - gy) * (q.y - gy);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  };
+  Scene.discovered = function (s) {
+    return s.ch >= 3 || s.done || s.dragon.stage > 0 || (s.ch === 2 && !!s.dialog && s.dialog.then === 'outro');
+  };
+
+  function zig(c, pts) { c.beginPath(); c.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]); c.stroke(); }
+
+  function drawChamber(c, s, disc) {
     const cg = c.createRadialGradient(400, 395, 20, 400, 392, 280);
     cg.addColorStop(0, 'rgba(255,110,30,.55)'); cg.addColorStop(0.55, 'rgba(120,30,10,.55)'); cg.addColorStop(1, 'rgba(10,4,4,.0)');
     c.fillStyle = '#140808'; c.beginPath(); c.moveTo(130, 412); c.quadraticCurveTo(150, 336, 400, 330); c.quadraticCurveTo(690, 336, 700, 412); c.quadraticCurveTo(690, 446, 400, 448); c.quadraticCurveTo(150, 446, 130, 412); c.fill();
-    c.fillStyle = cg; c.fillRect(100, 320, 640, 130);
-    // fissura de calor para a superfície
+    if (disc) { c.fillStyle = cg; c.fillRect(100, 320, 640, 130); }
+    else { c.fillStyle = 'rgba(255,100,30,' + (0.12 + Math.sin(Scene.t * 1.2) * 0.05) + ')'; ellipse(c, 400, 404, 150, 40); }
     c.fillStyle = 'rgba(255,120,40,.18)'; c.beginPath(); c.moveTo(398, 332); c.lineTo(420, 332); c.lineTo(414, GY + 8); c.lineTo(404, GY + 8); c.fill();
-    // dragão
-    const awake = s.breathUnlocked;
-    const br = 1 + Math.sin(Scene.t * 1.3) * (awake ? 0.035 : 0.025);
-    const hp = s.dragon.hp / BF.mults(s).dragonMax;
-    const hurt = Scene.lastDefeatT > 0 ? (Math.sin(Scene.t * 40) > 0 ? 0.35 : 0) : 0;
-    c.save(); c.translate(0, 424); c.scale(1, br); c.translate(0, -424);
-    // cauda
+    if (disc && s.cave.on) {   // buracos por onde os bichos entram
+      [150, 690].forEach(x => { c.fillStyle = '#050202'; ellipse(c, x, 436, 16, 8); c.strokeStyle = '#4a2a1a'; c.lineWidth = 2; c.beginPath(); c.ellipse(x, 436, 16, 8, 0, Math.PI, TAU); c.stroke(); });
+    }
+  }
+
+  function drawEgg(c, s) {
+    const d = s.dragon, inc = d.inc / 100, t = Scene.t;
+    const g = c.createRadialGradient(400, 404, 6, 400, 404, 95);
+    g.addColorStop(0, 'rgba(255,170,70,' + (0.22 + inc * 0.45) + ')'); g.addColorStop(1, 'rgba(255,100,30,0)');
+    c.fillStyle = g; c.fillRect(300, 310, 200, 140);
+    c.fillStyle = '#2a140c'; ellipse(c, 400, 438, 54, 10);
+    c.fillStyle = '#4a2a18'; for (let i = 0; i < 9; i++) ellipse(c, 356 + i * 11, 435 + (i % 2) * 2, 7, 4);
+    c.fillStyle = '#d8d0b8'; ellipse(c, 352, 436, 5, 2.2); ellipse(c, 449, 437, 6, 2.4);   // ossos e cascas velhas
+    c.save(); c.translate(400, 408); c.rotate(Math.sin(t * (1.5 + inc * 6)) * 0.035 * inc); const k = 1 + Math.sin(t * (2 + inc * 3)) * 0.012; c.scale(k, k);
+    const eg = c.createRadialGradient(-8, -14, 4, 0, 0, 40);
+    eg.addColorStop(0, '#ffc98a'); eg.addColorStop(0.5, '#d2602a'); eg.addColorStop(1, '#7a2410');
+    c.fillStyle = eg; c.beginPath(); c.moveTo(0, -36); c.bezierCurveTo(26, -34, 28, 6, 24, 18); c.bezierCurveTo(20, 34, -20, 34, -24, 18); c.bezierCurveTo(-28, 6, -26, -34, 0, -36); c.fill();
+    c.fillStyle = 'rgba(80,20,8,.35)';
+    [[-10, -6, 4], [8, 4, 5], [-4, 16, 3.5], [12, -16, 3], [-14, 10, 3]].forEach(q => ellipse(c, q[0], q[1], q[2], q[2] * 0.8));
+    c.strokeStyle = 'rgba(255,240,170,.95)'; c.lineWidth = 1.6; c.lineJoin = 'round';
+    if (inc > 0.30) zig(c, [[-3, -34], [2, -26], [-3, -19], [3, -12]]);
+    if (inc > 0.60) zig(c, [[10, -18], [4, -8], [11, 0], [6, 9]]);
+    if (inc > 0.85) { zig(c, [[-14, -2], [-7, 4], [-13, 12], [-6, 20]]); c.globalCompositeOperation = 'lighter'; c.fillStyle = 'rgba(255,220,120,' + (0.25 + Math.sin(t * 9) * 0.1) + ')'; ellipse(c, 0, 0, 22, 30); }
+    c.restore();
+    if (Scene.lastDefeatT > 0 && Math.sin(t * 40) > 0) { c.fillStyle = 'rgba(255,60,40,.35)'; ellipse(c, 400, 406, 28, 36); }
+  }
+
+  function drawDragonSprite(c, s, st) {
+    const t = Scene.t, br = 1 + Math.sin(t * 1.3) * (st === 3 ? 0.035 : 0.05), k = KSCALE[st], ky = KSY[st];
+    const ce = st === 1 ? 2.3 : st === 2 ? 1.5 : 1;          // olhos maiores nos mais novos (mais fofos)
+    const hy = 394;
+    c.save();
+    if (st === 3) { c.translate(0, 424); c.scale(1, br); c.translate(0, -424); }
+    else { c.translate(400, 430); c.scale(k, ky * br); c.translate(-448, -424); }
     c.strokeStyle = '#8a1f12'; c.lineCap = 'round'; c.lineWidth = 20; c.beginPath(); c.moveTo(520, 408); c.bezierCurveTo(600, 420, 650, 400, 620, 372); c.stroke();
     c.lineWidth = 11; c.beginPath(); c.moveTo(620, 372); c.quadraticCurveTo(606, 356, 632, 352); c.stroke();
-    // corpo
-    const bg = c.createLinearGradient(0, 360, 0, 440); bg.addColorStop(0, '#c0301a'); bg.addColorStop(1, '#7a160c');
+    const bg = c.createLinearGradient(0, 360, 0, 440); bg.addColorStop(0, st === 1 ? '#e0502a' : '#c0301a'); bg.addColorStop(1, '#7a160c');
     c.fillStyle = bg; ellipse(c, 430, 404, 118, 38);
-    c.fillStyle = '#e0884a'; c.beginPath(); c.ellipse(430, 422, 100, 14, 0, 0, Math.PI); c.fill();   // barriga
-    // escamas
+    c.fillStyle = '#e0884a'; c.beginPath(); c.ellipse(430, 422, 100, 14, 0, 0, Math.PI); c.fill();
     c.fillStyle = 'rgba(0,0,0,.18)'; for (let i = 0; i < 12; i++) ellipse(c, 340 + i * 17, 388 + (i % 2) * 6, 5, 3);
-    // asa dobrada
-    c.fillStyle = '#6a120a'; c.beginPath(); c.moveTo(400, 372); c.lineTo(470, 336); c.lineTo(504, 380); c.lineTo(450, 392); c.fill();
-    // espinhos
+    if (st >= 2) {   // asa
+      const fl = st === 3 ? 0 : Math.sin(t * 6) * 4;
+      c.fillStyle = '#6a120a'; c.beginPath(); c.moveTo(400, 372); c.lineTo(470, 336 + fl); c.lineTo(504, 380); c.lineTo(450, 392); c.fill();
+    } else { c.fillStyle = '#6a120a'; c.beginPath(); c.moveTo(410, 374); c.lineTo(440, 358); c.lineTo(452, 384); c.fill(); }
     c.fillStyle = '#4a0c06'; for (let i = 0; i < 9; i++) { const sx = 350 + i * 20; c.beginPath(); c.moveTo(sx, 372 + Math.abs(i - 4) * 2); c.lineTo(sx + 5, 360 + Math.abs(i - 4) * 2); c.lineTo(sx + 10, 372 + Math.abs(i - 4) * 2); c.fill(); }
-    // cabeça
-    const hy = awake ? 394 : 404;
     c.fillStyle = '#b02a16'; ellipse(c, 318, hy, 44, 25);
     c.beginPath(); c.moveTo(280, hy + 2); c.lineTo(246, hy + 12); c.lineTo(250, hy + 22); c.lineTo(300, hy + 22); c.fill();
     c.fillStyle = '#e8c9a0'; c.beginPath(); c.moveTo(332, hy - 18); c.lineTo(346, hy - 36); c.lineTo(350, hy - 14); c.fill();
     c.beginPath(); c.moveTo(310, hy - 20); c.lineTo(318, hy - 38); c.lineTo(326, hy - 18); c.fill();
-    // olho
-    if (awake) { c.fillStyle = '#ffd24a'; ellipse(c, 304, hy - 5, 5, 4); c.fillStyle = '#220'; rect(c, 303, hy - 8, 2, 6); }
-    else { c.strokeStyle = '#2a0a04'; c.lineWidth = 2; c.beginPath(); c.arc(304, hy - 4, 5, 0.1 * Math.PI, 0.9 * Math.PI); c.stroke(); }
-    // narinas
+    c.fillStyle = '#ffd24a'; ellipse(c, 304, hy - 5, 5 * ce, 4 * ce); c.fillStyle = '#220'; rect(c, 303, hy - 8 * (ce > 1 ? 1.2 : 1), 2 * ce, 6 * ce);
+    c.fillStyle = '#fff'; ellipse(c, 302, hy - 7, 1.3 * ce, 1.3 * ce);
     c.fillStyle = '#2a0a04'; rect(c, 256, hy + 9, 3, 2);
     c.restore();
-    if (hurt) { c.fillStyle = 'rgba(255,255,255,' + hurt + ')'; ellipse(c, 430, 404, 130, 44); }
-    // Zzz / respiração
-    if (!awake) { c.fillStyle = 'rgba(255,255,255,.75)'; c.font = 'bold 12px sans-serif'; for (let i = 0; i < 3; i++) { const p = (Scene.t * 0.5 + i / 3) % 1; c.globalAlpha = 1 - p; c.fillText('z', 255 + p * 22 + i * 4, 380 - p * 34); } c.globalAlpha = 1; }
-    else if (Math.random() < 0.08) Scene.parts.push({ x: 258, y: 410, vx: -rnd(2, 8), vy: -rnd(6, 14), life: 1.6, max: 1.6, col: 'rgba(240,160,100,', sz: 3, smoke: true });
-    // barra de vida
-    const bw = 150, bx = 330, by = 436;
+  }
+
+  function drawPest(c, p, s) {
+    const q = Scene.pestXY(p, s.dragon.stage), t = Scene.t, def = BF.PESTS[p.type], dir = p.side < 0 ? 1 : -1;
+    c.save(); c.translate(q.x, q.y); c.scale(dir, 1);
+    if (p.type === 'larva' || p.type === 'queen') {
+      const big = p.type === 'queen', r = big ? 8.5 : 5, n = big ? 5 : 4;
+      c.fillStyle = 'rgba(0,0,0,.3)'; ellipse(c, -r, 1, r * 2.6, 2);
+      for (let i = n - 1; i >= 0; i--) {
+        const wob = Math.sin(t * 7 + i * 0.9 + p.id) * (big ? 2 : 1.4);
+        c.fillStyle = big ? (i % 2 ? '#8a4ab0' : '#a566cc') : (i % 2 ? '#d9c585' : '#e6d7a0');
+        ellipse(c, -i * r * 1.05, -r * 0.8 + wob * 0.4, r * (1 - i * 0.08), r * (0.92 - i * 0.07));
+      }
+      c.fillStyle = '#1a1010'; ellipse(c, r * 0.45, -r * 1.05, big ? 1.8 : 1.3, big ? 1.8 : 1.3);
+      if (big) { c.fillStyle = '#ffd24a'; c.beginPath(); c.moveTo(-3, -r * 1.7); c.lineTo(-1, -r * 2.5); c.lineTo(1, -r * 1.8); c.lineTo(3, -r * 2.5); c.lineTo(5, -r * 1.7); c.fill(); }
+    } else if (p.type === 'bat') {
+      const f = Math.sin(t * 18 + p.id);
+      c.fillStyle = '#2b2236'; ellipse(c, 0, 0, 5, 4);
+      c.beginPath(); c.moveTo(-2, -1); c.lineTo(-15, -8 - f * 7); c.lineTo(-10, 3); c.fill();
+      c.beginPath(); c.moveTo(2, -1); c.lineTo(15, -8 - f * 7); c.lineTo(10, 3); c.fill();
+      c.fillStyle = '#ff4a4a'; ellipse(c, 2, -1, 1, 1); ellipse(c, 4, -1, 1, 1);
+    } else {
+      c.fillStyle = 'rgba(0,0,0,.3)'; ellipse(c, 0, 1, 9, 2);
+      c.strokeStyle = '#1d1a22'; c.lineWidth = 1.3;
+      for (let i = 0; i < 4; i++) { const a = Math.sin(t * 12 + i * 1.5 + p.id) * 2; c.beginPath(); c.moveTo(-1 + i * 2, -5); c.lineTo(-6 + i * 4.5, -10 - a); c.lineTo(-7 + i * 5, 0); c.stroke(); c.beginPath(); c.moveTo(-1 + i * 2, -5); c.lineTo(6 + i * 2 - 8, -10 + a); c.lineTo(-3 + i * 3 - 7, 0); c.stroke(); }
+      c.fillStyle = '#1d1a22'; ellipse(c, 0, -5, 6, 5); ellipse(c, 6, -5, 3.5, 3);
+      c.fillStyle = '#ff4a4a'; ellipse(c, 7, -6, 1, 1); ellipse(c, 5, -6.5, 1, 1);
+    }
+    c.restore();
+    if (p.hp < def.hp) { c.fillStyle = 'rgba(0,0,0,.6)'; rect(c, q.x - 9, q.y - 22, 18, 3); c.fillStyle = '#e04030'; rect(c, q.x - 9, q.y - 22, 18 * clamp(p.hp / def.hp, 0, 1), 3); }
+    if (s.dragon.stage <= 2) { c.strokeStyle = 'rgba(255,255,255,' + (0.14 + Math.sin(t * 5 + p.id) * 0.07) + ')'; c.lineWidth = 1.2; c.beginPath(); c.arc(q.x, q.y - 6, 17, 0, TAU); c.stroke(); }
+  }
+
+  function drawBars(c, s, st) {
+    const d = s.dragon, m = BF.mults(s), hp = d.hp / m.dragonMax;
+    const bw = 150, bx = 325, by = st === 3 ? 436 : 356;
     c.fillStyle = 'rgba(0,0,0,.55)'; rect(c, bx - 2, by - 2, bw + 4, 12);
     c.fillStyle = hp > 0.5 ? '#6ed06a' : hp > 0.25 ? '#e8b030' : '#e04030'; rect(c, bx, by, bw * clamp(hp, 0, 1), 8);
-    c.fillStyle = '#fff'; c.font = 'bold 9px sans-serif'; c.textAlign = 'center'; c.fillText('Brasa  ' + Math.ceil(s.dragon.hp) + '/' + BF.mults(s).dragonMax, bx + bw / 2, by + 7.5); c.textAlign = 'left';
+    c.fillStyle = '#fff'; c.font = 'bold 9px sans-serif'; c.textAlign = 'center';
+    c.fillText(DNAME[st] + '  ' + Math.ceil(d.hp) + '/' + m.dragonMax, bx + bw / 2, by + 7.5);
+    if (st < 3) {
+      let f, col, lab;
+      if (st === 0) { f = d.inc / 100; col = '#ff9a3c'; lab = 'Calor ' + Math.floor(d.inc) + '%'; }
+      else { const a = BF.STAGES[st].xp, b = BF.STAGES[st + 1].xp; f = (d.xp - a) / (b - a); col = '#6ec6f2'; lab = 'Crescimento ' + Math.floor(clamp(f, 0, 1) * 100) + '%'; }
+      c.fillStyle = 'rgba(0,0,0,.55)'; rect(c, bx - 2, by - 14, bw + 4, 10);
+      c.fillStyle = col; rect(c, bx, by - 13, bw * clamp(f, 0, 1), 8);
+      c.fillStyle = '#fff'; c.fillText(lab, bx + bw / 2, by - 6);
+    }
+    c.textAlign = 'left';
+  }
+
+  function drawUnderground(c, s, day) {
+    const disc = Scene.discovered(s), st = s.dragon.stage;
+    drawChamber(c, s, disc);
+    if (!disc) return;
+    if (st === 0) drawEgg(c, s); else drawDragonSprite(c, s, st);
+    if (st >= 1 && Scene.lastDefeatT > 0 && Math.sin(Scene.t * 40) > 0) { c.fillStyle = 'rgba(255,255,255,.35)'; ellipse(c, st === 3 ? 430 : 400, 404, 20 + st * 40, 14 + st * 10); }
+    // bichos
+    const lead = s.cave.pests.reduce((a, b) => (!a || b.p > a.p ? b : a), null);
+    s.cave.pests.forEach(p => drawPest(c, p, s));
+    if (lead && s.stat.taps < 3 && st <= 1 && s.mode === 'play') {
+      const q = Scene.pestXY(lead, st);
+      c.fillStyle = '#fff'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.globalAlpha = 0.7 + Math.sin(Scene.t * 6) * 0.3;
+      c.fillText('toque!', q.x, q.y - 30); c.globalAlpha = 1; c.textAlign = 'left';
+    }
+    // fogo da Brasa adulta contra os bichos que se aproximam
+    if (st === 3) {
+      const targets = s.cave.pests.filter(p => p.p > 0.7);
+      if (targets.length) {
+        c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+        targets.forEach(p => { const q = Scene.pestXY(p, st); c.strokeStyle = 'rgba(255,150,40,' + (0.35 + Math.random() * 0.25) + ')'; c.lineWidth = 5 + Math.random() * 3; c.beginPath(); c.moveTo(262, 408); c.lineTo(q.x, q.y - 4); c.stroke(); });
+        c.restore();
+      }
+    } else if (st === 2 && s.cave.pests.some(p => p.p >= 1) && Math.random() < 0.3) spark(330, 404, '#ffb040', 1, 50);
+    drawBars(c, s, st);
+    if (st >= 1 && Math.random() < 0.05) Scene.parts.push({ x: st === 3 ? 258 : 400 + (258 - 448) * KSCALE[st], y: 408, vx: -rnd(2, 8), vy: -rnd(6, 14), life: 1.6, max: 1.6, col: 'rgba(240,160,100,', sz: 3, smoke: true });
   }
 
   function drawEnemies(c, s, day) {
@@ -334,6 +458,8 @@
     if (Scene.flash > 0) Scene.flash -= dt;
     const dayRaw = 0.5 + 0.5 * Math.sin((s.t / 300) * TAU + 0.8);
     const day = clamp((dayRaw - 0.22) / 0.5, 0, 1);
+    if (Scene._hp != null && s.dragon.hp < Scene._hp - 0.4) Scene.lastDefeatT = Math.max(Scene.lastDefeatT, 0.25);
+    Scene._hp = s.dragon.hp;
     syncActors(s); updateActors(s, dt);
     c.clearRect(0, 0, W, H);
     drawSky(c, s, day); drawMountains(c, day); drawGround(c, s, day); drawForest(c, s, day);

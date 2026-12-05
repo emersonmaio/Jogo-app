@@ -42,14 +42,16 @@
     win() { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, 0.16, 'triangle', 0.06), i * 110)); },
     lose() { this.tone(180, 0.5, 'sawtooth', 0.06, 60); },
     roar() { this.tone(110, 0.9, 'sawtooth', 0.08, 40); },
+    hatch() { [392, 523, 659, 784, 1047].forEach((f, i) => setTimeout(() => this.tone(f, 0.2, 'triangle', 0.06), i * 120)); },
+    squash() { this.tone(240, 0.07, 'square', 0.04, 90); },
     talk() { this.tone(300 + Math.random() * 120, 0.03, 'square', 0.015); }
   };
   try { Snd.on = localStorage.getItem(SND_KEY) !== '0'; } catch (e) { /* ignora */ }
 
   /* ---------- Salvamento ---------- */
-  function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } }
   function saveGame() { if (!S || !inGame) return; try { localStorage.setItem(SAVE_KEY, BF.serialize(S)); } catch (e) { /* ignora */ } }
   function loadGame() { try { const j = localStorage.getItem(SAVE_KEY); return j ? BF.deserialize(j) : null; } catch (e) { return null; } }
+  function hasSave() { return !!loadGame(); }
 
   /* ---------- Toasts ---------- */
   function toast(text, type) {
@@ -71,6 +73,9 @@
         case 'breath': toast('🔥 ' + e.text, 'breath'); Snd.roar(); break;
         case 'goal': toast('⭐ ' + e.text, 'win'); Snd.win(); break;
         case 'chapter': toast('📖 ' + e.text, ''); break;
+        case 'hatch': toast('🐣 ' + e.text, 'win'); Snd.hatch(); saveGame(); break;
+        case 'grow': toast('🐲 ' + e.text, 'win'); Snd.hatch(); saveGame(); break;
+        case 'pest': Snd.squash(); break;
         case 'over': showGameOver(); break;
         default: if (e.text) toast(e.text, '');
       }
@@ -166,14 +171,19 @@
   function buildDef() {
     const p = $('#p-def'); p.innerHTML = '';
     const b1 = mk('div', 'box', ''), b2 = mk('div', 'box', ''), b3 = mk('div', 'box', '');
-    p.appendChild(b1); p.appendChild(b2); p.appendChild(b3);
-    b2.innerHTML = '<h4>🐉 Brasa, a dragoa</h4><div class="t"></div><div class="bar"><i class="hp"></i></div><div class="btnrow"><button class="btn feed">Cuidar de Brasa</button></div><div class="bt" style="margin-top:8px"></div><div class="bar"><i class="br"></i></div><div class="btnrow"><button class="btn fire fb">🔥 Sopro de fogo</button></div>';
-    refs.def = { b1: b1, b3: b3, t: $('.t', b2), hp: $('.hp', b2), feed: $('.feed', b2), bt: $('.bt', b2), br: $('.br', b2), fb: $('.fb', b2), b2: b2 };
-    refs.def.feed.addEventListener('click', () => { Snd.init(); if (BF.feedDragon(S)) { Snd.buy(); BFScene.text(430, 380, '❤ +', '#ff8a8a'); } refresh(true); });
+    p.appendChild(b2); p.appendChild(b1); p.appendChild(b3);
+    b2.innerHTML = '<h4 class="dh">🥚 Ovo de Brasa</h4><div class="t"></div><div class="bar"><i class="hp"></i></div>' +
+      '<div class="gl" style="margin-top:6px"></div><div class="bar"><i class="gr" style="background:linear-gradient(90deg,#4aa8e0,#9ae0ff)"></i></div>' +
+      '<div class="btnrow"><button class="btn warm">Aquecer o ovo</button><button class="btn feed">Cuidar de Brasa</button></div>' +
+      '<div class="bt" style="margin-top:8px"></div><div class="bar"><i class="br"></i></div><div class="btnrow"><button class="btn fire fb">🔥 Sopro de fogo</button></div>';
+    refs.def = { b1: b1, b3: b3, b2: b2, dh: $('.dh', b2), t: $('.t', b2), hp: $('.hp', b2), gl: $('.gl', b2), gr: $('.gr', b2), warm: $('.warm', b2), feed: $('.feed', b2), bt: $('.bt', b2), br: $('.br', b2), fb: $('.fb', b2) };
+    refs.def.warm.addEventListener('click', () => { Snd.init(); if (BF.warmEgg(S)) { Snd.buy(); BFScene.text(400, 360, '🔥', '#ffb040'); } else Snd.click(); refresh(true); });
+    refs.def.feed.addEventListener('click', () => { Snd.init(); if (BF.feedDragon(S)) { Snd.buy(); BFScene.text(400, 360, '❤ +', '#ff8a8a'); } else Snd.click(); refresh(true); });
     refs.def.fb.addEventListener('click', () => { Snd.init(); BF.useBreath(S); handleEvents(); refresh(true); });
   }
+  const STAGE_ICON = ['🥚', '🐣', '🐲', '🐉'];
   function updateDef() {
-    const m = BF.mults(S), w = S.workers, d = refs.def;
+    const m = BF.mults(S), w = S.workers, d = refs.def, dr = S.dragon, st = dr.stage, ST = BF.STAGES;
     const gp = w.guard * 6 * m.guard, wp = S.upg.wall * 20, tp = S.upg.tower * 14, total = BF.defense(S);
     const pw = BF.enemyPower(S), bossNext = S.wave.boss && !S.wave.bossDone;
     const ok = total >= pw;
@@ -182,23 +192,43 @@
       'Muralha nv ' + S.upg.wall + ' = <b>' + wp + '</b><br>' +
       'Torres nv ' + S.upg.tower + ' = <b>' + tp + '</b><br>' +
       '<b>Total: ' + total.toFixed(0) + '</b>' + (S.breathUnlocked ? ' (+' + m.breathPow + ' com o sopro)' : '') + '<br>' +
-      (S.wave.on ? 'Próxima horda' + (bossNext ? ' (<b style="color:#d98cff">Lorde Valdrek</b>)' : '') + ': força <b style="color:' + (ok ? '#6ed06a' : '#e0503c') + '">' + pw + '</b> ' + (ok ? '✔ defesa suficiente' : '⚠ reforce a defesa') : 'As hordas ainda não começaram.');
-    const maxhp = m.dragonMax;
-    d.t.textContent = 'Vida: ' + Math.ceil(S.dragon.hp) + ' / ' + maxhp + ' — se chegar a zero, a história acaba.';
-    d.hp.style.width = Math.max(0, S.dragon.hp / maxhp * 100) + '%';
-    d.feed.disabled = S.res.fish < BF.FEED_COST || S.dragon.hp >= maxhp;
-    d.feed.textContent = 'Cuidar de Brasa (−' + BF.FEED_COST + ' 🐟, +' + (15 + 5 * S.upg.lair) + ' vida)';
+      (S.wave.on ? 'Próxima horda' + (bossNext ? ' (<b style="color:#d98cff">Lorde Valdrek</b>)' : '') + ': força <b style="color:' + (ok ? '#6ed06a' : '#e0503c') + '">' + pw + '</b> ' + (ok ? '✔ defesa suficiente' : '⚠ reforce a defesa') + '<br><span style="color:#b9a88c">' + (st < 3 ? 'Brasa ainda é pequena: se a defesa falhar, saqueiam 30% do armazém e soltam bichos na caverna.' : 'Se a defesa falhar, Brasa sofre dano.') + '</span>' : 'As hordas ainda não começaram.');
+    const disc = BFScene.discovered(S);
+    d.b2.hidden = !disc;
+    if (!disc) return;
+    const maxhp = m.dragonMax, pests = S.cave.pests.length;
+    d.dh.textContent = STAGE_ICON[st] + ' ' + (st === 0 ? 'Ovo de Brasa' : 'Brasa — ' + ST[st].name);
+    d.t.textContent = (st === 0 ? 'Casca: ' : 'Vida: ') + Math.ceil(dr.hp) + ' / ' + maxhp + (S.cave.on ? ' · Bichos na caverna: ' + pests : '') + ' — se chegar a zero, a história acaba.';
+    d.hp.style.width = Math.max(0, dr.hp / maxhp * 100) + '%';
+    // calor / crescimento
+    if (st === 0) {
+      d.gl.textContent = BF.isUnlocked(S, 'smith') ? 'Calor do choco: ' + Math.floor(dr.inc) + '% — cada ferreiro (até 5) esquenta o ovo.' : 'O ovo está frio demais. Só a forja vai esquentá-lo (capítulo 5).';
+      d.gr.style.width = dr.inc + '%'; d.gr.parentNode.hidden = false; d.gl.hidden = false;
+    } else if (st < 3) {
+      const a = ST[st].xp, b = ST[st + 1].xp, f = Math.max(0, Math.min(1, (dr.xp - a) / (b - a)));
+      d.gl.textContent = 'Crescimento até ' + ST[st + 1].name + ': ' + Math.floor(f * 100) + '%' + (f >= 1 ? ' — pronta! Avance na história.' : ' — alimente-a e deixe-a vencer bichos.');
+      d.gr.style.width = f * 100 + '%'; d.gr.parentNode.hidden = false; d.gl.hidden = false;
+    } else { d.gl.hidden = true; d.gr.parentNode.hidden = true; }
+    // botões
+    d.warm.hidden = st !== 0; d.feed.hidden = st === 0;
+    d.warm.disabled = !S.cave.on || S.res.wood < BF.WARM_COST || S.mode !== 'play';
+    d.warm.textContent = 'Aquecer o ovo (−' + BF.WARM_COST + ' 🪵, +cura' + (BF.isUnlocked(S, 'smith') ? ', +calor' : '') + ')';
+    const canGrow = st >= 1 && st < 3 && dr.xp < ST[st + 1].xp;
+    d.feed.disabled = st < 1 || S.res.fish < BF.FEED_COST || (!canGrow && dr.hp >= maxhp) || S.mode !== 'play';
+    d.feed.textContent = 'Alimentar Brasa (−' + BF.FEED_COST + ' 🐟, +' + (15 + 5 * S.upg.lair) + ' vida' + (canGrow ? ', +12 crescimento' : '') + ')';
+    // sopro
+    d.bt.hidden = d.br.parentNode.hidden = d.fb.parentNode.hidden = !(st >= 1);
     if (S.breathUnlocked) {
       d.bt.textContent = 'Sopro de fogo: ' + Math.floor(S.breath) + '% — dá +' + m.breathPow + ' de defesa durante uma horda.';
       d.br.style.width = S.breath + '%';
       d.fb.disabled = !(S.wave.march && !S.wave.march.breath && S.breath >= 100);
       d.fb.textContent = S.wave.march ? (S.breath >= 100 ? '🔥 SOPRAR AGORA!' : '🔥 Carregando…') : '🔥 Sopro (use durante a horda)';
     } else {
-      d.bt.textContent = 'Brasa ainda dorme profundamente. Desperte-a pela história para usar o sopro de fogo.';
+      d.bt.textContent = 'Brasa ainda é pequena demais para soprar fogo. Deixe-a crescer até a fase adulta.';
       d.br.style.width = '0%'; d.fb.disabled = true; d.fb.textContent = '🔒 Bloqueado';
     }
     const rt = BF.rates(S);
-    d.b3.innerHTML = '<h4>🍖 Fome</h4>População: <b>' + rt.pop + '</b> · Consumo: <b>' + rt.demand.toFixed(2) + ' 🐟/s</b> (apetite ×' + m.appetite.toFixed(2) + ')<br>Saldo de peixe: <b class="' + (rt.fish >= 0 ? '' : 'neg') + '" style="color:' + (rt.fish >= 0 ? '#6ed06a' : '#e0503c') + '">' + rate(rt.fish) + '</b><br><span style="color:#b9a88c">Sem peixe, a produção cai pela metade e anões abandonam a vila.</span>';
+    d.b3.innerHTML = '<h4>🍖 Fome</h4>População: <b>' + rt.pop + '</b> · Consumo: <b>' + rt.demand.toFixed(2) + ' 🐟/s</b> (apetite ×' + m.appetite.toFixed(2) + ')<br>Saldo de peixe: <b style="color:' + (rt.fish >= 0 ? '#6ed06a' : '#e0503c') + '">' + rate(rt.fish) + '</b><br><span style="color:#b9a88c">Sem peixe, a produção cai pela metade e anões abandonam a vila.</span>';
   }
 
   /* ---------- Painel: Diário ---------- */
@@ -239,7 +269,15 @@
       waveBtn.textContent = '🔥 Sopro ' + Math.floor(S.breath) + '%';
     }
   }
-  function updateQuick() { $('#q-stone').hidden = !BF.isUnlocked(S, 'miner'); }
+  function updateQuick() {
+    $('#q-stone').hidden = !BF.isUnlocked(S, 'miner');
+    const dr = S.dragon, m = BF.mults(S);
+    $('#q-warm').hidden = !(dr.stage === 0 && S.cave.on);
+    $('#q-warm').disabled = S.res.wood < BF.WARM_COST;
+    const canGrow = dr.stage >= 1 && dr.stage < 3 && dr.xp < BF.STAGES[dr.stage + 1].xp;
+    $('#q-feed').hidden = !(dr.stage >= 1 && (canGrow || dr.hp < m.dragonMax));
+    $('#q-feed').disabled = S.res.fish < BF.FEED_COST;
+  }
 
   function refresh(force) {
     if (!S) return;
@@ -302,7 +340,7 @@
     inGame = false; $('#title').hidden = false; $('#btn-continue').hidden = !hasSave();
     demo = BF.newState(); demo.mode = 'play';
     demo.workers = { lumber: 6, fisher: 5, gatherer: 2, miner: 3, smith: 2, guard: 7 };
-    demo.upg.wall = 5; demo.upg.tower = 3; demo.upg.axes = 3; demo.breathUnlocked = true;
+    demo.upg.wall = 5; demo.upg.tower = 3; demo.upg.axes = 3; demo.breathUnlocked = true; demo.dragon.stage = 3; demo.dragon.hp = 125;
     ['miner', 'smith', 'guard', 'wall', 'tower'].forEach(x => demo.unlocked.push(x));
     demo.t = 20;
   }
@@ -348,6 +386,19 @@
     });
     $('#btn-continue').addEventListener('click', continueGame);
     const quick = (id, res, x, y) => $(id).addEventListener('click', () => { Snd.init(); const g = BF.manual(S, res); if (g) { BFScene.text(x, y, '+' + g, '#ffe08a'); Snd.click(); } refresh(true); });
+    $('#q-warm').addEventListener('click', () => { Snd.init(); if (BF.warmEgg(S)) { Snd.buy(); BFScene.text(400, 360, '🔥', '#ffb040'); } refresh(true); });
+    $('#q-feed').addEventListener('click', () => { Snd.init(); if (BF.feedDragon(S)) { Snd.buy(); BFScene.text(400, 360, '❤ +', '#ff8a8a'); } refresh(true); });
+    $('#cv').addEventListener('pointerdown', ev => {
+      if (!inGame || !S || S.mode !== 'play' || !S.cave.on) return;
+      Snd.init();
+      const r = $('#cv').getBoundingClientRect(), sc = Math.min(r.width / BFScene.W, r.height / BFScene.H);
+      const gx = (ev.clientX - r.left - (r.width - BFScene.W * sc) / 2) / sc, gy = (ev.clientY - r.top - (r.height - BFScene.H * sc) / 2) / sc;
+      const pest = BFScene.pickPest(S, gx, gy);
+      if (!pest) return;
+      const res = BF.hitPest(S, pest.id);
+      if (res && !res.killed) { Snd.squash(); BFScene.text(gx, gy - 10, '💥', '#fff'); }
+      handleEvents(); refresh(true);
+    });
     quick('#q-wood', 'wood', 110, 270); quick('#q-fish', 'fish', 250, 285); quick('#q-stone', 'stone', 570, 270);
     document.addEventListener('visibilitychange', () => {
       if (!inGame || !S) return;

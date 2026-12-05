@@ -43,12 +43,33 @@
                cost: l => ({ stone: U(l, 40, 1.55), wood: U(l, 40, 1.4) }) },
     tower:   { name: 'Torres de Besta',      icon: '🏹', max: 10, desc: '+14 de defesa por nível.',
                cost: l => ({ wood: U(l, 80, 1.5), stone: U(l, 30, 1.4), iron: U(l, 20, 1.5) }) },
-    lair:    { name: 'Ninho Aquecido',       icon: '🌋', max: 5,  desc: '+25 de vida máxima de Brasa e cura 25.',
+    torches: { name: 'Tochas da Caverna',    icon: '🔦', max: 8,  desc: 'Queimam os bichos que invadem a caverna: +0.9 de dano/s por nível, e eles andam 5% mais devagar.',
+               cost: l => (l >= 2 ? { wood: U(l, 45, 1.6), stone: U(l, 12, 1.5) } : { wood: U(l, 45, 1.6) }) },
+    lair:    { name: 'Ninho Aquecido',       icon: '🌋', max: 5,  desc: '+25 de vida máxima do ovo ou de Brasa e cura 25.',
                cost: l => ({ stone: U(l, 60, 1.7), iron: U(l, 15, 1.6) }) },
     song:    { name: 'Canto da Brasa',       icon: '🎶', max: 5,  desc: 'Sopro de fogo: +25 de dano e recarga 40% mais rápida por nível.',
                cost: l => ({ fish: U(l, 80, 1.8), iron: U(l, 20, 1.6) }) }
   };
-  const UPGRADE_ORDER = ['axes', 'nets', 'storage', 'kitchen', 'picks', 'bellows', 'armor', 'wall', 'tower', 'lair', 'song'];
+  const UPGRADE_ORDER = ['axes', 'nets', 'storage', 'kitchen', 'picks', 'bellows', 'armor', 'wall', 'tower', 'torches', 'lair', 'song'];
+
+  /* ---------- Fases do dragão ---------- */
+  // xp = crescimento total necessário; gate = capítulo (índice) mínimo para evoluir
+  const STAGES = [
+    { id: 'egg',   name: 'Ovo',     hp: 60,  bite: 0,   armor: 0.5, xp: 0,   gate: 0 },
+    { id: 'hatch', name: 'Filhote', hp: 60,  bite: 1.6, armor: 1,   xp: 0,   gate: 0 },
+    { id: 'young', name: 'Jovem',   hp: 95,  bite: 3.6, armor: 0.7, xp: 120, gate: 6 },
+    { id: 'adult', name: 'Adulta',  hp: 125, bite: 9,   armor: 0.3, xp: 320, gate: 7 }
+  ];
+  /* ---------- Bichos da caverna ---------- */
+  const PESTS = {
+    larva:  { name: 'Larva',        hp: 3,  dmg: 2, spd: 0.07, xp: 2 },
+    bat:    { name: 'Morcego',      hp: 4,  dmg: 3, spd: 0.13, xp: 3 },
+    spider: { name: 'Aranha',       hp: 9,  dmg: 5, spd: 0.06, xp: 5 },
+    queen:  { name: 'Rainha-larva', hp: 26, dmg: 9, spd: 0.04, xp: 14 }
+  };
+  const TAP_POWER = 2;
+  const WARM_COST = 8;
+  const MAX_PESTS = 12;
 
   /* ---------- Constantes de balanceamento ---------- */
   const BASE_POP = 3;           // Berta, Ulfo e Gisa
@@ -73,7 +94,7 @@
       appetite: Math.max(0.5, 1 + 0.08 * u.axes + 0.08 * u.picks + 0.06 * u.armor - 0.07 * u.kitchen),
       guard: 1 + 0.25 * u.armor,
       cap: 150 + 100 * u.storage,
-      dragonMax: 100 + 25 * u.lair,
+      dragonMax: STAGES[s.dragon.stage].hp + 25 * u.lair,
       charge: 1 + 0.4 * u.song,
       breathPow: 45 + 25 * u.song
     };
@@ -100,16 +121,17 @@
   /* ---------- Estado inicial ---------- */
   function newState() {
     const s = {
-      v: 1, mode: 'dialog', t: 0,
+      v: 2, mode: 'dialog', t: 0,
       res: { wood: 10, fish: 15, stone: 0, iron: 0 },
       workers: { lumber: 0, fisher: 0, gatherer: 0, miner: 0, smith: 0, guard: 0 },
-      upg: { axes: 0, nets: 0, storage: 0, kitchen: 0, picks: 0, bellows: 0, armor: 0, wall: 0, tower: 0, lair: 0, song: 0 },
+      upg: { axes: 0, nets: 0, storage: 0, kitchen: 0, picks: 0, bellows: 0, armor: 0, wall: 0, tower: 0, torches: 0, lair: 0, song: 0 },
       unlocked: ['lumber', 'fisher', 'axes'],
       ch: -1, done: false,
-      dragon: { hp: 100 },
+      dragon: { hp: 60, stage: 0, xp: 0, inc: 0 },
+      cave: { on: false, pests: [], spawnT: 9, nid: 1 },
       wave: { on: false, timer: 90, march: null, won: 0, boss: false, bossDone: false },
       breath: 0, breathUnlocked: false,
-      stat: { breaths: 0, fed: 0, clicks: 0, deserted: 0, lost: 0, lostWaves: 0 },
+      stat: { breaths: 0, fed: 0, clicks: 0, deserted: 0, lost: 0, lostWaves: 0, pests: 0, taps: 0 },
       starving: false, starveT: 0, smithRatio: 1,
       dialog: { lines: STORY.prologue, i: 0, then: 'prologue' },
       log: [], events: [], cp: null, savedAt: Date.now()
@@ -135,7 +157,7 @@
     const ch = chapterDef(s);
     (ch.unlocks || []).forEach(id => { if (!isUnlocked(s, id)) s.unlocked.push(id); });
     if (ch.waves) { s.wave.on = true; s.wave.timer = 90; }
-    if (ch.breath) s.breathUnlocked = true;
+    if (ch.cave) { s.cave.on = true; if (s.upg.torches < 1) s.upg.torches = 1; }
     if (ch.boss) { s.wave.on = true; s.wave.boss = true; s.wave.timer = 45; }
     s.mode = 'play'; s.dialog = null;
     makeCheckpoint(s);
@@ -170,7 +192,8 @@
       case 'worker': return { cur: s.workers[g.id], need: g.v, label: g.v > 1 ? WORKERS[g.id].plural : WORKERS[g.id].name };
       case 'upg':    return { cur: s.upg[g.id], need: g.v, label: UPGRADES[g.id].name };
       case 'waves':  return { cur: s.wave.won, need: g.v, label: 'Hordas vencidas' };
-      case 'stat':   return { cur: s.stat[g.id] || 0, need: g.v, label: g.id === 'breaths' ? 'Sopros de fogo usados' : g.id };
+      case 'stat':   return { cur: s.stat[g.id] || 0, need: g.v, label: g.id === 'breaths' ? 'Sopros de fogo usados' : g.id === 'pests' ? 'Bichos da caverna derrotados' : g.id === 'fed' ? 'Vezes que Brasa foi alimentada' : g.id };
+      case 'stage':  return { cur: s.dragon.stage, need: g.v, label: g.v === 1 ? 'Chocar o ovo de Brasa' : g.v === 2 ? 'Brasa crescer até Jovem' : 'Brasa chegar à fase adulta' };
       case 'boss':   return { cur: s.wave.bossDone ? 1 : 0, need: 1, label: 'Derrotar Lorde Valdrek' };
     }
     return { cur: 0, need: 1, label: '?' };
@@ -234,6 +257,14 @@
       if (mar.boss) { s.wave.bossDone = true; s.wave.boss = false; }
       s.wave.timer = Math.max(70, 120 - 4 * s.wave.won);
       ev(s, 'win', 'Horda repelida! Saque: +' + loot.wood + ' madeira, +' + loot.stone + ' pedra' + (loot.iron ? ', +' + loot.iron + ' ferro' : '') + '.', { boss: mar.boss });
+    } else if (s.dragon.stage < 3) {
+      // Brasa ainda é pequena: os invasores saqueiam o armazém e soltam bichos na caverna
+      for (const r of RES) s.res[r] = Math.floor(s.res[r] * 0.7);
+      const lost = Math.floor(s.workers.guard * 0.2);
+      s.workers.guard -= lost; s.stat.lost += lost; s.stat.lostWaves++;
+      for (let i = 0; i < 3; i++) spawnPest(s, i === 0 ? 'spider' : 'bat', 0.55);
+      s.wave.timer = 70;
+      ev(s, 'lose', 'A horda rompeu a defesa! Saquearam 30% do armazém' + (lost ? ', ' + lost + ' guarda(s) tombaram' : '') + ' e soltaram bichos na caverna!', { dmg: 0 });
     } else {
       const dmg = Math.ceil((mar.power - def) * 0.9 + 5);
       s.dragon.hp = Math.max(0, s.dragon.hp - dmg);
@@ -242,6 +273,102 @@
       s.wave.timer = 70;
       ev(s, 'lose', 'A horda rompeu a defesa! Brasa sofreu ' + dmg + ' de dano' + (lost ? ' e ' + lost + ' guarda(s) tombaram' : '') + '.', { dmg: dmg });
       if (s.dragon.hp <= 0) { s.mode = 'over'; ev(s, 'over', 'Brasa caiu…'); }
+    }
+  }
+
+  /* ---------- Caverna: bichos e crescimento de Brasa ---------- */
+  function spawnPest(s, forced, p0) {
+    const c = s.cave;
+    if (c.pests.length >= MAX_PESTS) return null;
+    const k = s.stat.pests, r = Math.random();
+    let type = 'larva';
+    if (forced) type = forced;
+    else if (k >= 40 && r < 0.07) type = 'queen';
+    else if (k >= 15 && r < 0.3) type = 'spider';
+    else if (k >= 5 && r < 0.55) type = 'bat';
+    const pest = { id: c.nid++, type: type, side: Math.random() < 0.5 ? -1 : 1, p: p0 || 0, hp: PESTS[type].hp, t: 0 };
+    c.pests.push(pest);
+    return pest;
+  }
+
+  function evolve(s, st) {
+    const d = s.dragon;
+    d.stage = st;
+    const nm = mults(s).dragonMax;
+    d.hp = st === 1 ? nm * 0.8 : Math.min(nm, Math.max(d.hp, nm * 0.7));
+    if (st === 1) { d.xp = 0; ev(s, 'hatch', 'O ovo chocou! Nasceu Brasa, a filhote.'); }
+    else if (st === 2) ev(s, 'grow', 'Brasa cresceu e agora é Jovem!');
+    else if (st === 3) { s.breathUnlocked = true; ev(s, 'grow', 'Brasa chegou à fase adulta e já consegue soprar fogo!'); }
+  }
+
+  function tryGrow(s) {
+    const d = s.dragon;
+    while (d.stage >= 1 && d.stage < 3) {
+      const nx = STAGES[d.stage + 1];
+      if (d.xp < nx.xp) break;
+      if (s.ch < nx.gate) { d.xp = nx.xp; break; }
+      evolve(s, d.stage + 1);
+    }
+  }
+  function addXp(s, n) { if (s.dragon.stage >= 1) { s.dragon.xp += n; tryGrow(s); } }
+
+  function killPest(s, pest) {
+    const c = s.cave, i = c.pests.indexOf(pest);
+    if (i < 0) return;
+    c.pests.splice(i, 1);
+    s.stat.pests++;
+    addXp(s, PESTS[pest.type].xp);
+    ev(s, 'pest', '', { id: pest.id, type: pest.type, side: pest.side, p: pest.p, stage: s.dragon.stage });
+  }
+
+  function caveTick(s, dt) {
+    const c = s.cave, d = s.dragon, def = STAGES[d.stage];
+    if (!c.on || s._off) return;
+    const m = mults(s);
+
+    // surgimento de bichos
+    c.spawnT -= dt;
+    if (c.spawnT <= 0) {
+      spawnPest(s);
+      c.spawnT = Math.max(5, 14 - Math.min(5, s.stat.pests / 14) - d.stage * 0.8) * (0.8 + Math.random() * 0.4);
+    }
+
+    // choco do ovo (precisa do calor dos ferreiros) e crescimento passivo
+    if (d.stage === 0) {
+      const sm = Math.min(5, s.workers.smith);
+      d.inc = Math.min(100, d.inc + 0.12 * sm * (s.starving ? 0.5 : 1) * dt);
+      if (d.inc >= 100) evolve(s, 1);
+    } else if (d.stage < 3 && !s.starving) addXp(s, 0.06 * dt);
+    else if (d.stage < 3) tryGrow(s);
+
+    // movimento e ataque dos bichos
+    const slow = Math.max(0.5, 1 - 0.05 * s.upg.torches);
+    let attacked = false, lead = null;
+    for (const p of c.pests) {
+      const t = PESTS[p.type];
+      if (p.p < 1) p.p = Math.min(1, p.p + t.spd * slow * dt);
+      else {
+        attacked = true; p.t += dt;
+        if (p.t >= 1.5) { p.t -= 1.5; d.hp -= t.dmg * STAGES[d.stage].armor; }
+      }
+      if (!lead || p.p > lead.p) lead = p;
+    }
+
+    // defesas: tochas, mordida e (adulta) fogo
+    const arrived = c.pests.filter(p => p.p >= 1);
+    if (lead && s.upg.torches) lead.hp -= 0.9 * s.upg.torches * dt;
+    if (def.bite && arrived.length) {
+      arrived[0].hp -= def.bite * dt;
+      if (d.stage === 3) for (let i = 1; i < arrived.length; i++) arrived[i].hp -= def.bite * 0.5 * dt;
+    }
+    if (d.stage === 3) for (const p of c.pests) if (p.p > 0.7) p.hp -= 6 * dt;
+    for (const p of c.pests.slice()) if (p.hp <= 0) killPest(s, p);
+
+    // regeneração lenta quando ninguém ataca
+    if (!attacked && d.hp > 0) d.hp = Math.min(m.dragonMax, d.hp + 0.1 * dt);
+    if (d.hp <= 0) {
+      d.hp = 0; s.mode = 'over';
+      ev(s, 'over', d.stage === 0 ? 'O ovo se partiu…' : 'Brasa caiu…');
     }
   }
 
@@ -292,6 +419,8 @@
     const dmax = m.dragonMax;
     if (s.dragon.hp > dmax) s.dragon.hp = dmax;
     if (s.breathUnlocked) s.breath = Math.min(100, s.breath + 1.2 * m.charge * dt);
+    caveTick(s, dt);
+    if (s.mode !== 'play') return;
 
     // hordas
     if (s.wave.on) {
@@ -338,12 +467,33 @@
     return gain;
   }
   function feedDragon(s) {
-    const m = mults(s);
-    if (s.mode !== 'play' || s.res.fish < FEED_COST || s.dragon.hp >= m.dragonMax) return false;
+    const m = mults(s), d = s.dragon;
+    if (s.mode !== 'play' || d.stage < 1 || s.res.fish < FEED_COST) return false;
+    const canGrow = d.stage < 3 && d.xp < STAGES[d.stage + 1].xp;
+    if (!canGrow && d.hp >= m.dragonMax) return false;
     s.res.fish -= FEED_COST;
-    s.dragon.hp = Math.min(m.dragonMax, s.dragon.hp + 15 + 5 * s.upg.lair);
+    d.hp = Math.min(m.dragonMax, d.hp + 15 + 5 * s.upg.lair);
     s.stat.fed++;
+    if (d.stage < 3) addXp(s, 12);
     return true;
+  }
+  function warmEgg(s) {
+    const d = s.dragon;
+    if (s.mode !== 'play' || d.stage !== 0 || !s.cave.on || s.res.wood < WARM_COST) return false;
+    s.res.wood -= WARM_COST;
+    d.hp = Math.min(mults(s).dragonMax, d.hp + 4);
+    if (isUnlocked(s, 'smith')) d.inc = Math.min(100, d.inc + 3);
+    if (d.inc >= 100) evolve(s, 1);
+    return true;
+  }
+  function hitPest(s, id) {
+    if (s.mode !== 'play') return null;
+    const p = s.cave.pests.find(x => x.id === id);
+    if (!p) return null;
+    p.hp -= TAP_POWER; s.stat.taps++;
+    const killed = p.hp <= 0;
+    if (killed) killPest(s, p);
+    return { killed: killed, type: p.type };
   }
   function useBreath(s) {
     const mar = s.wave.march;
@@ -357,7 +507,7 @@
   function serialize(s) { s.savedAt = Date.now(); return JSON.stringify(Object.assign({}, s, { events: [] })); }
   function deserialize(json) {
     const s = JSON.parse(json);
-    if (!s || s.v !== 1) throw new Error('save inválido');
+    if (!s || s.v !== 2) throw new Error('save inválido');
     s.events = s.events || [];
     return s;
   }
@@ -380,6 +530,7 @@
     n.cp = s.cp; n.events = []; n.savedAt = Date.now();
     n.dragon.hp = Math.max(n.dragon.hp, Math.ceil(mults(n).dragonMax * 0.6));
     n.wave.march = null; n.wave.timer = Math.max(n.wave.timer, 60);
+    n.cave.pests = []; n.cave.spawnT = 10;
     n.mode = 'play'; n.dialog = null;
     return n;
   }
@@ -392,6 +543,7 @@
     defense: defense, enemyPower: enemyPower, population: population, totalWorkers: totalWorkers,
     costOf: costOf, canAfford: canAfford, isUnlocked: isUnlocked, upgradeCost: upgradeCost,
     buyWorker: buyWorker, buyUpgrade: buyUpgrade, manual: manual, feedDragon: feedDragon, useBreath: useBreath,
+    warmEgg: warmEgg, hitPest: hitPest, STAGES: STAGES, PESTS: PESTS, WARM_COST: WARM_COST, tryGrow: tryGrow,
     serialize: serialize, deserialize: deserialize, offline: offline, retry: retry, drainEvents: drainEvents,
     chapterDef: chapterDef
   };
